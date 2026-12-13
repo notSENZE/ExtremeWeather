@@ -76,6 +76,10 @@ internal sealed class ThunderAudio
     internal void Play(float delay, bool strong, ThunderStyle style = ThunderStyle.Random,
         Vector3? worldPosition = null, float sourceDistance = 0f)
     {
+        if (!Plugin.EffectsAllowed || WeatherSeason.IsWinter)
+        {
+            return;
+        }
         if (_disposed || _audioFiles.Count == 0)
         {
             if (!_warnedAboutMissingClips)
@@ -132,7 +136,7 @@ internal sealed class ThunderAudio
             }
 
             yield return request.SendWebRequest();
-            if (_disposed || playbackGeneration != _playbackGeneration)
+            if (_disposed || playbackGeneration != _playbackGeneration || WeatherSeason.IsWinter || !Plugin.EffectsAllowed)
             {
                 yield break;
             }
@@ -155,7 +159,7 @@ internal sealed class ThunderAudio
             {
                 analysis = new ClipAnalysis();
                 yield return AnalyzeClipCoroutine(downloadedClip, analysis);
-                if (_disposed || playbackGeneration != _playbackGeneration)
+                if (_disposed || playbackGeneration != _playbackGeneration || WeatherSeason.IsWinter || !Plugin.EffectsAllowed)
                 {
                     Object.Destroy(downloadedClip);
                     yield break;
@@ -264,6 +268,7 @@ internal sealed class ThunderAudio
 
             var startedAt = Time.unscaledTime;
             while (!_disposed
+                && !WeatherSeason.IsWinter && Plugin.EffectsAllowed
                 && playbackGeneration == _playbackGeneration
                 && Time.unscaledTime - startedAt < eventLength)
             {

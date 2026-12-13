@@ -15,6 +15,7 @@ namespace SenzeExtremeWeather;
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 [BepInDependency("com.SPT.core", "4.1.6")]
 [BepInDependency("com.senze.bodycam", BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency("com.harmonyzt.winteroutbreak", BepInDependency.DependencyFlags.SoftDependency)]
 [BepInIncompatibility("com.samswat.timeweatherchanger")]
 [BepInIncompatibility("com.killdg.returnofthunderstorms")]
 [BepInProcess("EscapeFromTarkov.exe")]
@@ -22,7 +23,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     internal const string PluginGuid = "com.senze.extremeweather";
     internal const string PluginName = "Senze - Extreme Weather";
-    internal const string PluginVersion = "1.3.15";
+    internal const string PluginVersion = "1.3.16";
 
     internal static Plugin Instance { get; private set; }
     internal static ExtremeWeatherConfig Settings { get; private set; }
@@ -38,7 +39,23 @@ public sealed class Plugin : BaseUnityPlugin
     private StormMovementController _stormMovement;
     private WeatherControlService _weatherControls;
     private WeatherControlMenu _weatherMenu;
+    private bool _winterOutbreakInstalled;
+    private bool _winterOutbreakWasInControl;
+    private bool _effectsWereAllowed;
     private bool _wasInRaid;
+
+    internal static bool WinterOutbreakControlsWinter => Instance != null
+        && Instance._winterOutbreakInstalled && WeatherSeason.IsWinter;
+
+    internal static bool EffectsAllowed => Instance != null && Settings != null
+        && Settings.Enabled.Value && IsActiveRaid() && !WinterOutbreakControlsWinter;
+
+    private static bool IsActiveRaid()
+    {
+        var world = Singleton<GameWorld>.Instance;
+        return world != null && !(world is HideoutGameWorld) && !(world is NarrateGameWorld)
+            && Singleton<AbstractGame>.Instance?.Status == GameStatus.Started;
+    }
     private bool _extremeEffectsRequested;
     private bool _extremeActivationQueued;
     private bool _botVisionLimitLogged;
@@ -50,7 +67,7 @@ public sealed class Plugin : BaseUnityPlugin
     internal static bool TryGetMaximumStormBotVision(out float maximumDistance)
     {
         maximumDistance = 0f;
-        if (Instance == null || Settings == null || !Settings.Enabled.Value)
+        if (!EffectsAllowed)
         {
             return false;
         }
@@ -81,7 +98,7 @@ public sealed class Plugin : BaseUnityPlugin
         out float modifier)
     {
         modifier = 1f;
-        if (Instance == null || Settings == null || !Settings.Enabled.Value)
+        if (!EffectsAllowed)
         {
             return false;
         }
@@ -116,7 +133,7 @@ public sealed class Plugin : BaseUnityPlugin
     {
         outdoor = 1f;
         indoor = 1f;
-        if (Instance == null || Settings == null || !Settings.Enabled.Value)
+        if (!EffectsAllowed)
         {
             return false;
         }
@@ -139,19 +156,19 @@ public sealed class Plugin : BaseUnityPlugin
         out float multiplier)
     {
         multiplier = 1f;
-        return Instance?._stormMovement?.TryGetSpeedMultiplier(player, movementContext, out multiplier) == true;
+        return EffectsAllowed
+            && Instance._stormMovement.TryGetSpeedMultiplier(player, movementContext, out multiplier);
     }
 
     internal static bool ShouldRefreshMovementSpeed(Player player, MovementContext movementContext)
     {
-        return Instance?._stormMovement?.ShouldRefreshSpeed(player, movementContext) == true;
+        return EffectsAllowed && Instance._stormMovement.ShouldRefreshSpeed(player, movementContext);
     }
 
     internal static bool TryGetFogDensityMultiplier(out float multiplier)
     {
         multiplier = Instance?._fogDensityMultiplier ?? 1f;
-        return Settings != null
-            && Settings.Enabled.Value
+        return EffectsAllowed
             && multiplier > 1.001f;
     }
 
@@ -166,6 +183,11 @@ public sealed class Plugin : BaseUnityPlugin
         }
 
         Settings = new ExtremeWeatherConfig(Config, RefreshNativeWeatherAudio);
+        _winterOutbreakInstalled = BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.harmonyzt.winteroutbreak");
+        if (_winterOutbreakInstalled)
+        {
+            Logger.LogInfo("WinterOutbreak detected: Extreme Weather yields all effects during winter raids.");
+        }
         _weatherControls = new WeatherControlService(Settings, Logger, ActivateExtremeEffectsNow);
         _thunderAudio = new ThunderAudio(Settings, Logger, this);
         _weatherOverlay = gameObject.AddComponent<SevereWeatherOverlay>();
@@ -199,17 +221,27 @@ public sealed class Plugin : BaseUnityPlugin
     public void Update()
     {
         SainHearingBridge.Update(_harmony, Logger);
-        var gameWorld = Singleton<GameWorld>.Instance;
-        bool inRaid = gameWorld;
-        if (!_wasInRaid && inRaid)
+        bool inRaid = IsActiveRaid();
+        bool effectsAllowed = EffectsAllowed;
+        bool winterControlled = inRaid && WinterOutbreakControlsWinter;
+        if (winterControlled != _winterOutbreakWasInControl)
+        {
+            Logger.LogInfo(winterControlled
+                ? "WinterOutbreak controls winter: all Extreme Weather effects are suspended."
+                : "WinterOutbreak winter suspension ended.");
+            RefreshNativeWeatherAudio();
+            _winterOutbreakWasInControl = winterControlled;
+        }
+        if (!_effectsWereAllowed && effectsAllowed)
         {
             _weatherControls.BeginRaid();
             _botVisionLimitLogged = false;
             Logger.LogInfo("Raid detected; menu input is active.");
         }
 
-        if (_wasInRaid && !inRaid)
+        if ((_effectsWereAllowed && !effectsAllowed) || (_wasInRaid && !inRaid))
         {
+            _weatherControls.ReleaseControlledWeather();
             _weatherMenu.Reset();
             _weatherControls.ResetRaidState();
             _lightning.Reset();
@@ -219,15 +251,17 @@ public sealed class Plugin : BaseUnityPlugin
             _stormMovement.Reset();
             _weatherOverlay.ResetEffects();
             _extremeEffectsRequested = false;
+            _extremeActivationQueued = false;
             _botVisionLimitLogged = false;
             _gameplayStormStrength = 0f;
             _hearingDebugUntil = 0f;
             _movementDebugUntil = 0f;
             _fogDensityMultiplier = 1f;
         }
+        _effectsWereAllowed = effectsAllowed;
         _wasInRaid = inRaid;
 
-        if (inRaid)
+        if (effectsAllowed)
         {
             _weatherControls.UpdateAutomaticStorm();
 
@@ -268,8 +302,11 @@ public sealed class Plugin : BaseUnityPlugin
             Logger.LogInfo($"Menu visible: {_weatherMenu.IsVisible}.");
         }
 
-        ProcessQueuedEffects();
-        UpdateStormEffects();
+        if (effectsAllowed)
+        {
+            ProcessQueuedEffects();
+            UpdateStormEffects();
+        }
     }
 
     public void OnGUI()
@@ -313,7 +350,7 @@ public sealed class Plugin : BaseUnityPlugin
                 : 0f;
         var lightningActive = controlledWeather
             && Settings.LightningEnabled.Value
-            && (!winter || Settings.ThundersnowEnabled.Value)
+            && !winter
             && (automaticSequence
                 ? _weatherControls.AutomaticThunderActive
                 : _extremeEffectsRequested
@@ -411,7 +448,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     internal static void ActivateExtremeEffectsNow()
     {
-        if (Instance == null)
+        if (!EffectsAllowed)
         {
             return;
         }
@@ -421,7 +458,10 @@ public sealed class Plugin : BaseUnityPlugin
 
     internal void ReapplyEnhancedWind()
     {
-        _windEnhancer?.ReapplyShaderWind();
+        if (EffectsAllowed)
+        {
+            _windEnhancer?.ReapplyShaderWind();
+        }
     }
 
     private void ProcessQueuedEffects()
@@ -445,7 +485,7 @@ public sealed class Plugin : BaseUnityPlugin
                 _rainEnhancer.Apply(controller, 1f, Settings.ExtraRainVisuals.Value,
                     Settings.ExtraRainMaximumDensityMultiplier.Value);
             }
-            if (!WeatherSeason.IsWinter || Settings.ThundersnowEnabled.Value)
+            if (!WeatherSeason.IsWinter)
             {
                 _lightning.TriggerNow(1f);
             }

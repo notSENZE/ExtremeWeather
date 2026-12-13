@@ -233,6 +233,15 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
 
     private void Update()
     {
+        if (!Plugin.EffectsAllowed)
+        {
+            if (_remainingDischarges > 0 || _flashStartedAt >= 0f
+                || _visionEffectStartedAt >= 0f || _visionEffectPendingAt >= 0f)
+            {
+                ResetEffects();
+            }
+            return;
+        }
         if (_flashImage == null)
         {
             return;

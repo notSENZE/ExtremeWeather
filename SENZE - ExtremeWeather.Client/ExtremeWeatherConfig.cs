@@ -44,8 +44,6 @@ internal sealed class ExtremeWeatherConfig
     internal ConfigEntry<float> NearStrikeVisionDuration { get; }
     internal ConfigEntry<bool> NearStrikeTinnitusEnabled { get; }
     internal ConfigEntry<float> NearStrikeTinnitusDuration { get; }
-    internal ConfigEntry<bool> ThundersnowEnabled { get; }
-    internal ConfigEntry<int> ThundersnowFrequency { get; }
     internal ConfigEntry<int> RainVolume { get; }
     internal ConfigEntry<int> SnowVolume { get; }
     internal ConfigEntry<int> WindVolume { get; }
@@ -136,10 +134,6 @@ internal sealed class ExtremeWeatherConfig
             "Uses Tarkov's native tinnitus for exceptionally close near strikes, including when an earpiece is equipped.");
         NearStrikeTinnitusDuration = BindRange(config, "10 - Storm", "Near Strike Tinnitus Duration (s)", 30f, 15f, 30f,
             "Native tinnitus duration after an exceptionally close near strike. Tarkov enforces a 15-second minimum.");
-        ThundersnowEnabled = config.Bind("10 - Storm", "Thundersnow Enabled", true,
-            "Allows rare lightning and thunder during extreme winter snowstorms.");
-        ThundersnowFrequency = BindRange(config, "10 - Storm", "Thundersnow Frequency (%)", 25, 5, 100,
-            "Scales winter lightning frequency relative to a rainstorm. 25% produces four times longer intervals.");
 
         RainVolume = BindRange(config, "20 - Audio", "Rain Volume (%)", 70, 0, 100,
             "Volume of Tarkov rain ambience.");

@@ -215,6 +215,10 @@ internal sealed class LightningEffects
     private void ScheduleThunder(float delay, bool strong, ThunderStyle style,
         bool hasOrigin, Vector3 origin, float distance)
     {
+        if (WeatherSeason.IsWinter || !Plugin.EffectsAllowed)
+        {
+            return;
+        }
         _pendingThunder.Add(new PendingThunder
         {
             PlayAt = Time.unscaledTime + delay,
@@ -229,6 +233,12 @@ internal sealed class LightningEffects
 
     private void UpdateThunder()
     {
+        if (WeatherSeason.IsWinter || !Plugin.EffectsAllowed)
+        {
+            _pendingThunder.Clear();
+            _thunderAudio.Reset();
+            return;
+        }
         for (var index = _pendingThunder.Count - 1; index >= 0; index--)
         {
             var pending = _pendingThunder[index];
@@ -248,12 +258,6 @@ internal sealed class LightningEffects
     {
         var minimum = Mathf.Min(_settings.LightningIntervalMinimum.Value, _settings.LightningIntervalMaximum.Value);
         var maximum = Mathf.Max(_settings.LightningIntervalMinimum.Value, _settings.LightningIntervalMaximum.Value);
-        if (WeatherSeason.IsWinter)
-        {
-            var frequency = Mathf.Clamp(_settings.ThundersnowFrequency.Value / 100f, 0.05f, 1f);
-            minimum /= frequency;
-            maximum /= frequency;
-        }
         _nextLightningAt = Time.unscaledTime + Random.Range(minimum, maximum);
     }
 

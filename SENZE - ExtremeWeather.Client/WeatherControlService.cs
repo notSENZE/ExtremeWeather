@@ -217,6 +217,10 @@ internal sealed class WeatherControlService
     internal bool Apply(ControlledWeather state, bool rememberCurrent = true,
         bool preserveAutomaticStorm = false)
     {
+        if (!Plugin.EffectsAllowed)
+        {
+            return false;
+        }
         var automaticStormWasRunning = IsAutomaticStormRunning();
         if (automaticStormWasRunning && !preserveAutomaticStorm)
         {
@@ -238,6 +242,10 @@ internal sealed class WeatherControlService
 
     internal bool ApplyExtremeStorm()
     {
+        if (!Plugin.EffectsAllowed)
+        {
+            return false;
+        }
         _automaticRollResolved = true;
         _manualPrecipitationPending = false;
         _automaticPhase = AutomaticStormPhase.Complete;
@@ -254,6 +262,10 @@ internal sealed class WeatherControlService
 
     internal bool RestoreDynamicWeather()
     {
+        if (!Plugin.EffectsAllowed)
+        {
+            return false;
+        }
         _manualPrecipitationPending = false;
         AutomaticEffectStrength = 0f;
         var restored = RestoreDynamicWeatherState();
@@ -408,6 +420,14 @@ internal sealed class WeatherControlService
         AutomaticStormStatus = "Waiting for raid";
     }
 
+    internal void ReleaseControlledWeather()
+    {
+        if (_hasRestoreWeather)
+        {
+            RestoreDynamicWeatherState();
+        }
+    }
+
     private void EvaluateInitialWeather()
     {
         if (Time.unscaledTime < _phaseEndsAt)
@@ -512,7 +532,7 @@ internal sealed class WeatherControlService
         var stormWithoutThunder = _phaseTargetWeather;
         stormWithoutThunder.ThunderProbability = 0f;
         ApplyState(stormWithoutThunder, false);
-        AutomaticStormStatus = "Severe storm - thunder approaching";
+        AutomaticStormStatus = WeatherSeason.IsWinter ? "Severe snowstorm" : "Severe storm - thunder approaching";
         _logger.LogInfo("Automatic storm reached full precipitation and wind; thunder delay started for 120s.");
     }
 
@@ -522,7 +542,8 @@ internal sealed class WeatherControlService
         stormWithoutThunder.ThunderProbability = 0f;
         ApplyState(stormWithoutThunder, false);
         AutomaticEffectStrength = 1f;
-        AutomaticStormStatus = $"Severe storm - thunder in {FormatRemainingTime()}";
+        AutomaticStormStatus = WeatherSeason.IsWinter
+            ? "Severe snowstorm" : $"Severe storm - thunder in {FormatRemainingTime()}";
         if (Time.unscaledTime < _phaseEndsAt)
         {
             return;
@@ -533,7 +554,7 @@ internal sealed class WeatherControlService
         AutomaticStormStatus = "Full extreme storm until raid end";
         _activateExtremeEffects();
         _logger.LogInfo(
-            $"Automatic {(WeatherSeason.IsWinter ? "thundersnow" : "thunderstorm")} entered the peak phase and will remain active until raid end.");
+            $"Automatic {(WeatherSeason.IsWinter ? "snowstorm" : "thunderstorm")} entered the peak phase and will remain active until raid end.");
     }
 
     private void UpdatePeak()
@@ -583,7 +604,7 @@ internal sealed class WeatherControlService
         debug.CloudDensity = Mathf.Clamp(state.CloudDensity, -1f, 1f);
         debug.Fog = Mathf.Clamp(state.Fog, 0f, 0.35f);
         debug.Rain = Mathf.Clamp01(state.Rain);
-        debug.LightningThunderProbability = Mathf.Clamp01(state.ThunderProbability);
+        debug.LightningThunderProbability = WeatherSeason.IsWinter ? 0f : Mathf.Clamp01(state.ThunderProbability);
         debug.Temperature = Mathf.Clamp(state.Temperature, -50f, 50f);
         debug.WindMagnitude = Mathf.Clamp01(state.WindMagnitude);
         debug.WindDirection = state.WindDirection;

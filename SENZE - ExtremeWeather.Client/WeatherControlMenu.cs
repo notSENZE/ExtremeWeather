@@ -123,6 +123,14 @@ internal sealed class WeatherControlMenu
             return;
         }
 
+        if (!Plugin.EffectsAllowed)
+        {
+            GUI.Label(new Rect(18f, 40f, 464f, 50f), Plugin.WinterOutbreakControlsWinter
+                ? "WinterOutbreak controls winter weather.\nAll Extreme Weather controls and effects are paused."
+                : "Extreme Weather controls require an active raid and an enabled mod.");
+            return;
+        }
+
         GUI.Label(new Rect(18f, 32f, 180f, 22f), "Raid time");
         GUI.Label(new Rect(198f, 32f, 70f, 22f), $"{_targetHour:00}:{_targetMinute:00}");
         GUI.Label(new Rect(18f, 50f, 205f, 20f), "Hours");

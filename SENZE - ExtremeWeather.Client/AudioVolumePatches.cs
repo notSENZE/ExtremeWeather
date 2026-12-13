@@ -12,7 +12,7 @@ internal static class WindVolumePatch
     private static void Postfix(ref float __result)
     {
         var settings = Plugin.Settings;
-        if (settings != null)
+        if (settings != null && Plugin.EffectsAllowed)
         {
             __result = Mathf.Clamp01(__result * settings.WindVolume.Value / 100f);
         }
@@ -30,7 +30,7 @@ internal static class RainVolumePatch
     private static void Postfix(PrecipitationAmbientBlender __instance)
     {
         var settings = Plugin.Settings;
-        if (settings == null || VolumeMultiplierField == null)
+        if (!Plugin.EffectsAllowed || settings == null || VolumeMultiplierField == null)
         {
             return;
         }

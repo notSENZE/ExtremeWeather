@@ -97,6 +97,7 @@ internal sealed class StormMovementController
     internal void Reset()
     {
         SetInactive();
+        RefreshLocalWalkingSpeed();
         _localPlayer = null;
         _localPlayerOutside = false;
         _nextUpdateTime = 0f;
