@@ -8,6 +8,7 @@ If you experience any issues with my mods, please join my [Discord](https://disc
 # ABOUT EXTREME WEATHER
 **Extreme Weather** makes raids more atmospheric by introducing severe weather conditions such as thunderstorms, lightning, powerful winds, dense fog, and heavy rain or snowfall.
 
+# REQUIREMENTS & COMPATIBILITY
 **SPT version:** `~4.1.6`  
 **Dependencies:** None  
 **FIKA compatibility:** Unknown  
