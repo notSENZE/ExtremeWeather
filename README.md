@@ -4,16 +4,16 @@ Under The Forge's rules, mods that aren't released there aren't supported.
 This means that if you run into an issue that might be related to one of my mods, you may be denied support or advised to remove the mod.
 If you experience any issues with my mods, please join my [Discord](https://discord.gg/PD5TPQFKpa) for support.
 
-
-# ABOUT EXTREME WEATHER
-**Extreme Weather** makes raids more atmospheric by introducing severe weather conditions such as thunderstorms, lightning, powerful winds, dense fog, and heavy rain or snowfall.
-
 # REQUIREMENTS & COMPATIBILITY
 **SPT version:** `~4.1.6`  
 **Dependencies:** None  
 **FIKA compatibility:** Unknown  
 **Recommended mod:** [Bodycam](https://github.com/notSENZE/Bodycam)  
 **Known incompatibilities:** [Time & Weather Changer NG](https://sp-mod.com/mod/2120/time-weather-changer-ng), [Return Of Thunderstorms](https://sp-mod.com/mod/3236/return-of-thunderstorms)
+
+
+# ABOUT EXTREME WEATHER
+**Extreme Weather** makes raids more atmospheric by introducing severe weather conditions such as thunderstorms, lightning, powerful winds, dense fog, and heavy rain or snowfall.
 
 
 # DETAILS
@@ -26,6 +26,7 @@ At maximum storm intensity, bot visibility is limited to 70 metres by default. T
 **Bodycam Compatibility**  
 If you also have my [Bodycam](https://github.com/notSENZE/Bodycam) mod installed, powerful lightning events and nearby strikes can cause electrical interference.
 Bodycam version **1.1.0 or later** is required for this feature.
+
 
 # BUG REPORTS
 If you encounter a bug or experience any issues with my mods, please include the following information in your report:
