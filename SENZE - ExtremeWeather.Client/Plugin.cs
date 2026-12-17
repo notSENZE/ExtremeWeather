@@ -23,7 +23,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     internal const string PluginGuid = "com.senze.extremeweather";
     internal const string PluginName = "Senze - Extreme Weather";
-    internal const string PluginVersion = "1.3.16";
+    internal const string PluginVersion = "1.3.17";
 
     internal static Plugin Instance { get; private set; }
     internal static ExtremeWeatherConfig Settings { get; private set; }
@@ -47,8 +47,10 @@ public sealed class Plugin : BaseUnityPlugin
     internal static bool WinterOutbreakControlsWinter => Instance != null
         && Instance._winterOutbreakInstalled && WeatherSeason.IsWinter;
 
-    internal static bool EffectsAllowed => Instance != null && Settings != null
-        && Settings.Enabled.Value && IsActiveRaid() && !WinterOutbreakControlsWinter;
+    internal static bool TimeControlsAllowed => Instance != null && Settings != null
+        && Settings.Enabled.Value && IsActiveRaid();
+
+    internal static bool EffectsAllowed => TimeControlsAllowed && !WinterOutbreakControlsWinter;
 
     private static bool IsActiveRaid()
     {

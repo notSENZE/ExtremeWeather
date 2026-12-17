@@ -350,7 +350,7 @@ internal sealed class WeatherControlService
 
     internal bool SetTime(int hour, int minute)
     {
-        if (!Singleton<GameWorld>.Instantiated)
+        if (!Plugin.TimeControlsAllowed)
         {
             return false;
         }

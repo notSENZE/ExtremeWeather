@@ -123,11 +123,10 @@ internal sealed class WeatherControlMenu
             return;
         }
 
-        if (!Plugin.EffectsAllowed)
+        if (!Plugin.TimeControlsAllowed)
         {
-            GUI.Label(new Rect(18f, 40f, 464f, 50f), Plugin.WinterOutbreakControlsWinter
-                ? "WinterOutbreak controls winter weather.\nAll Extreme Weather controls and effects are paused."
-                : "Extreme Weather controls require an active raid and an enabled mod.");
+            GUI.Label(new Rect(18f, 40f, 464f, 50f),
+                "Extreme Weather controls require an active raid and an enabled mod.");
             return;
         }
 
@@ -142,6 +141,13 @@ internal sealed class WeatherControlMenu
         if (GUI.Button(new Rect(408f, 48f, 72f, 30f), "SET"))
         {
             _weatherControl.SetTime(_targetHour, _targetMinute);
+        }
+
+        if (Plugin.WinterOutbreakControlsWinter)
+        {
+            GUI.Label(new Rect(18f, 110f, 464f, 50f),
+                "WinterOutbreak controls winter weather.\nTime controls remain available; weather and effects are paused.");
+            return;
         }
 
         GUI.Box(new Rect(12f, 100f, 476f, 278f), "Manual weather - changes apply immediately");
