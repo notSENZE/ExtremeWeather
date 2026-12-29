@@ -1,6 +1,6 @@
 using System;
 using System.Reflection;
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using BepInEx.Logging;
 
 namespace SenzeExtremeWeather;
@@ -49,7 +49,7 @@ internal sealed class BodycamInterferenceBridge
     private void FindApi()
     {
         _lookupCompleted = true;
-        if (!Chainloader.PluginInfos.TryGetValue(BodycamPluginGuid, out var pluginInfo)
+        if (!IL2CPPChainloader.Instance.Plugins.TryGetValue(BodycamPluginGuid, out var pluginInfo)
             || pluginInfo?.Instance == null)
         {
             return;

@@ -5,7 +5,8 @@ using BepInEx.Logging;
 using Comfort.Common;
 using EFT.Ballistics;
 using EFT.Weather;
-using Systems.Effects;
+using Il2CppSystems.Effects;
+using Il2CppInterop.Runtime.Attributes;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.Rendering;
@@ -13,8 +14,12 @@ using UnityEngine.UI;
 
 namespace SenzeExtremeWeather;
 
-internal sealed class SevereWeatherOverlay : MonoBehaviour
+public sealed class SevereWeatherOverlay : MonoBehaviour
 {
+    public SevereWeatherOverlay(System.IntPtr pointer) : base(pointer)
+    {
+    }
+
     private sealed class LightningTexture
     {
         internal Texture2D Texture;
@@ -83,6 +88,7 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
     private float _visionEffectDuration;
     private float _visionEffectStrength;
 
+    [HideFromIl2Cpp]
     internal void Initialize(ExtremeWeatherConfig settings, ManualLogSource logger)
     {
         _settings = settings;
@@ -91,6 +97,7 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
         BuildLightningBillboard();
     }
 
+    [HideFromIl2Cpp]
     internal IEnumerator LoadLightningTextures(string textureDirectory)
     {
         if (!Directory.Exists(textureDirectory))
@@ -160,7 +167,6 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
         }
         _nextDischargeAt = Time.unscaledTime;
         _flashStartedAt = -1f;
-        _logger.LogInfo($"Lightning burst started: {_remainingDischarges} discharge(s), brightness={_flashBrightness:0.00}.");
     }
 
     internal bool TriggerNearStrike(float brightness, bool createImpactEffect, bool forceVisible)
@@ -183,9 +189,6 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
         _remainingDischarges = 1;
         _nextDischargeAt = Time.unscaledTime;
         _flashStartedAt = -1f;
-        _logger.LogInfo(
-            $"Near-strike flash queued at {_nearStrikeDistance:0} metres on '{_nearStrikeSurface}', "
-            + $"brightness={_flashBrightness:0.00}, forceVisible={forceVisible}.");
         return true;
     }
 
@@ -233,7 +236,7 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
 
     private void Update()
     {
-        if (!Plugin.EffectsAllowed)
+        if (!WeatherRuntime.EffectsAllowed)
         {
             if (_remainingDischarges > 0 || _flashStartedAt >= 0f
                 || _visionEffectStartedAt >= 0f || _visionEffectPendingAt >= 0f)
@@ -294,7 +297,7 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
             return;
         }
 
-        var coverMultiplier = RainController.IsCameraUnderRain ? 1f : _settings.IndoorFlashMultiplier.Value;
+        var coverMultiplier = WeatherPrecipitation.IsCameraOutside ? 1f : _settings.IndoorFlashMultiplier.Value;
         var ambientAlpha = Mathf.Clamp01(pulse * _flashBrightness * coverMultiplier * 0.022f);
         _flashImage.color = new Color(0.79f, 0.88f, 1f, ambientAlpha);
 
@@ -499,7 +502,6 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
         _lightningMaterial.mainTexture = texture;
         _lightningMaterial.color = new Color(0.82f, 0.91f, 1f, 0f);
         _lightningObject.SetActive(true);
-        _logger.LogInfo($"Texture lightning '{texture.name}' placed at {_distantLightningDistance:0} metres.");
     }
 
     private bool PlanDistantLightning()
@@ -576,8 +578,6 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
                 _nearStrikeBallisticCollider);
         }
 
-        _logger.LogInfo(
-            $"Near lightning texture '{texture.name}' struck '{_nearStrikeSurface}' at {_nearStrikeDistance:0} metres.");
     }
 
     private bool TryFindNearStrikePoint(
@@ -602,7 +602,6 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
         }
         if (!HasOpenSky(camera.transform.position + Vector3.up * 0.2f))
         {
-            _logger.LogInfo("Near strike was skipped because the player is not under open sky.");
             return false;
         }
 
@@ -746,11 +745,6 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
             _logger.LogWarning("Tarkov's native grenade decal renderer is unavailable for this impact.");
         }
 
-        _logger.LogInfo(
-            $"Native 40 mm/AGS impact queued {emissionCount} time(s) at "
-            + $"{_settings.NearStrikeImpactStrength.Value}% strength; extended "
-            + $"{_extendedNativeParticleSystems} long-lived particle system(s) to "
-            + $"{_settings.NearStrikeSmokeLifetime.Value}% lifetime.");
         return true;
     }
 
@@ -1007,7 +1001,6 @@ internal sealed class SevereWeatherOverlay : MonoBehaviour
         _visionEffectImage.raycastTarget = false;
         StretchToCanvas(_visionEffectImage.rectTransform);
         ResetEffects();
-        _logger.LogInfo("Texture-lightning renderer initialized.");
     }
 
     private static Texture2D DownscaleTexture(Texture2D source, int maximumHeight)

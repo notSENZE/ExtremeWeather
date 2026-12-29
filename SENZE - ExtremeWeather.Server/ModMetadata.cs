@@ -11,7 +11,7 @@ public sealed record ModMetadata : IModMetadata
     public string Author { get; init; } = ModInfo.Author;
     public string License { get; init; } = "MIT";
     public Version Version { get; init; } = new(ModInfo.Version);
-    public Range SptVersion { get; init; } = new("~4.1.6");
+    public Range SptVersion { get; init; } = new("~5.0.1");
     public string? Url { get; init; } = ModInfo.RepositoryUrl;
     public List<string>? Contributors { get; init; }
     public Dictionary<string, Range>? ModDependencies { get; init; }

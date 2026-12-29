@@ -1,44 +1,38 @@
 using System.Reflection;
 using Audio.AmbientSubsystem;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace SenzeExtremeWeather;
 
-[HarmonyPatch(typeof(WindAmbientBlender), nameof(WindAmbientBlender.GetWindVolume))]
-internal static class WindVolumePatch
+internal sealed class WindVolumePatch : ModulePatch
 {
-    [HarmonyPostfix]
+    protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(WindAmbientBlender), nameof(WindAmbientBlender.GetWindClampedMagnitude));
+
+    [PatchPostfix]
     private static void Postfix(ref float __result)
     {
-        var settings = Plugin.Settings;
-        if (settings != null && Plugin.EffectsAllowed)
+        if (WeatherRuntime.EffectsAllowed)
         {
-            __result = Mathf.Clamp01(__result * settings.WindVolume.Value / 100f);
+            __result = Mathf.Clamp01(__result * WeatherRuntime.Settings.WindVolume.Value / 100f);
         }
     }
 }
 
-[HarmonyPatch(typeof(PrecipitationAmbientBlender), nameof(PrecipitationAmbientBlender.UpdateGlobalsVolumeMult))]
-internal static class RainVolumePatch
+internal sealed class RainVolumePatch : ModulePatch
 {
-    private static readonly FieldInfo VolumeMultiplierField = AccessTools.Field(
-        typeof(PrecipitationAmbientBlender),
-        "_globalsVolumeMult");
+    protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(PrecipitationAmbientBlender), nameof(PrecipitationAmbientBlender.UpdateGlobalsVolumeMult));
 
-    [HarmonyPostfix]
+    [PatchPostfix]
     private static void Postfix(PrecipitationAmbientBlender __instance)
     {
-        var settings = Plugin.Settings;
-        if (!Plugin.EffectsAllowed || settings == null || VolumeMultiplierField == null)
+        if (!WeatherRuntime.EffectsAllowed)
         {
             return;
         }
 
-        var currentValue = (float)VolumeMultiplierField.GetValue(__instance);
-        var configuredVolume = WeatherSeason.IsWinter
-            ? settings.SnowVolume.Value
-            : settings.RainVolume.Value;
-        VolumeMultiplierField.SetValue(__instance, currentValue * configuredVolume / 100f);
+        var volume = WeatherSeason.IsWinter ? WeatherRuntime.Settings.SnowVolume.Value : WeatherRuntime.Settings.RainVolume.Value;
+        __instance._globalsVolumeMult *= volume / 100f;
     }
 }

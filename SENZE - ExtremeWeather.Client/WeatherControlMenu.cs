@@ -28,7 +28,7 @@ internal sealed class WeatherControlMenu
     {
         _weatherControl = weatherControl;
         _lightningEffects = lightningEffects;
-        _drawWindow = DrawWindow;
+        _drawWindow = (Action<int>)DrawWindow;
     }
 
     internal bool IsVisible => _visible;
@@ -79,7 +79,8 @@ internal sealed class WeatherControlMenu
             return;
         }
 
-        _windowRect = GUI.Window(WindowId, _windowRect, _drawWindow, "Senze - Extreme Weather");
+        _windowRect = GUI.Window(WindowId, _windowRect, _drawWindow,
+            "Senze - Extreme Weather");
     }
 
     internal void Reset()
@@ -123,7 +124,7 @@ internal sealed class WeatherControlMenu
             return;
         }
 
-        if (!Plugin.TimeControlsAllowed)
+        if (!WeatherRuntime.TimeControlsAllowed)
         {
             GUI.Label(new Rect(18f, 40f, 464f, 50f),
                 "Extreme Weather controls require an active raid and an enabled mod.");
@@ -143,7 +144,7 @@ internal sealed class WeatherControlMenu
             _weatherControl.SetTime(_targetHour, _targetMinute);
         }
 
-        if (Plugin.WinterOutbreakControlsWinter)
+        if (WeatherRuntime.WinterOutbreakControlsWinter)
         {
             GUI.Label(new Rect(18f, 110f, 464f, 50f),
                 "WinterOutbreak controls winter weather.\nTime controls remain available; weather and effects are paused.");
@@ -161,9 +162,9 @@ internal sealed class WeatherControlMenu
         _pendingWeather.Temperature = DrawSlider(328f, "Temperature", _pendingWeather.Temperature, -30f, 30f, " °C");
 
         var direction = Mathf.Clamp((int)_pendingWeather.WindDirection, 1, 8);
-        GUI.Label(new Rect(26f, 352f, 120f, 20f), $"Direction: {(WeatherDebug.Direction)direction}");
+        GUI.Label(new Rect(26f, 352f, 120f, 20f), $"Direction: {(EWindDirection)direction}");
         direction = Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(150f, 357f, 320f, 16f), direction, 1f, 8f));
-        _pendingWeather.WindDirection = (WeatherDebug.Direction)direction;
+        _pendingWeather.WindDirection = (EWindDirection)direction;
         _pendingWeather.TopWindDirection = DirectionToVector(direction);
         _pendingWeather.DebugEnabled = true;
         var manualWeatherChanged = GUI.changed;
@@ -199,10 +200,13 @@ internal sealed class WeatherControlMenu
             _weatherControl.RestoreDynamicWeather();
             LoadCurrentValues();
         }
-        if (GUI.Button(new Rect(18f, 510f, 464f, 48f), "EXTREME STORM - APPLY NOW"))
+        if (GUI.Button(new Rect(18f, 510f, 464f, 48f), "100% EXTREME WEATHER - ACTIVATE NOW"))
         {
-            _pendingWeather = ControlledWeather.ExtremeStorm();
-            _weatherControl.ApplyExtremeStorm();
+            if (_weatherControl.ApplyExtremeStorm())
+            {
+                LoadCurrentValues();
+                _debugStatus = "100% storm active; movement uses your configured resistance.";
+            }
         }
 
         GUI.Label(
@@ -215,12 +219,6 @@ internal sealed class WeatherControlMenu
             _lightningEffects.TriggerVisionEffectNow();
             _debugStatus = "Near-strike vision effect triggered.";
         }
-        if (GUI.Button(new Rect(174f, 620f, 148f, 34f), "TEST TINNITUS"))
-        {
-            _debugStatus = _lightningEffects.TriggerTinnitusNow()
-                ? "Native tinnitus requested; an earpiece may suppress it."
-                : "No local player was available for tinnitus.";
-        }
         if (GUI.Button(new Rect(330f, 620f, 152f, 34f), "TEST FULL STRIKE"))
         {
             _debugStatus = _lightningEffects.TriggerImpactNow()
@@ -229,13 +227,13 @@ internal sealed class WeatherControlMenu
         }
         if (GUI.Button(new Rect(18f, 662f, 226f, 34f), "TEST BOT HEARING - 30S"))
         {
-            Plugin.TriggerBotHearingTest();
+            WeatherRuntime.TriggerBotHearingTest();
             _debugStatus = "Maximum bot-hearing reduction active for 30 seconds.";
         }
         if (GUI.Button(new Rect(256f, 662f, 226f, 34f), "TEST STORM DRAG - 30S"))
         {
-            Plugin.TriggerMovementResistanceTest();
-            _debugStatus = "Maximum outdoor movement resistance active for 30 seconds.";
+            WeatherRuntime.TriggerMovementResistanceTest();
+            _debugStatus = $"Storm drag {WeatherRuntime.Settings.StormMovementResistance.Value}% for 30s; detected {(WeatherPrecipitation.IsCameraOutside ? "OUTDOORS" : "INDOORS")}.";
         }
         GUI.Label(new Rect(18f, 704f, 464f, 22f), _debugStatus);
     }

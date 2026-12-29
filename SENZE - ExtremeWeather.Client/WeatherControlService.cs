@@ -1,8 +1,8 @@
 using System;
-using BepInEx.Logging;
 using Comfort.Common;
 using EFT;
 using EFT.Weather;
+using EFT.CameraControl;
 using UnityEngine;
 
 namespace SenzeExtremeWeather;
@@ -16,7 +16,7 @@ internal struct ControlledWeather
     internal float ThunderProbability;
     internal float Temperature;
     internal float WindMagnitude;
-    internal WeatherDebug.Direction WindDirection;
+    internal EWindDirection WindDirection;
     internal Vector2 TopWindDirection;
 
     internal static ControlledWeather Clear()
@@ -94,20 +94,20 @@ internal struct ControlledWeather
             ThunderProbability = thunderProbability,
             Temperature = temperature,
             WindMagnitude = windMagnitude,
-            WindDirection = WeatherDebug.Direction.North,
+            WindDirection = EWindDirection.North,
             TopWindDirection = Vector2.down,
         };
     }
 
-    private static WeatherDebug.Direction FindClosestDirection(Vector2 wind)
+    private static EWindDirection FindClosestDirection(Vector2 wind)
     {
         if (wind.sqrMagnitude < 0.0001f)
         {
-            return WeatherDebug.Direction.North;
+            return EWindDirection.North;
         }
 
         var normalizedWind = wind.normalized;
-        var closestDirection = WeatherDebug.Direction.North;
+        var closestDirection = EWindDirection.North;
         var closestDot = float.MinValue;
         for (var index = 1; index < WeatherNode.WindDirections.Length; index++)
         {
@@ -115,7 +115,7 @@ internal struct ControlledWeather
             if (dot > closestDot)
             {
                 closestDot = dot;
-                closestDirection = (WeatherDebug.Direction)index;
+                closestDirection = (EWindDirection)index;
             }
         }
 
@@ -145,7 +145,6 @@ internal sealed class WeatherControlService
     private const float ThunderDelaySeconds = 120f;
 
     private readonly ExtremeWeatherConfig _settings;
-    private readonly ManualLogSource _logger;
     private readonly Action _activateExtremeEffects;
     private ControlledWeather _restoreWeather;
     private ControlledWeather _phaseStartWeather;
@@ -154,17 +153,14 @@ internal sealed class WeatherControlService
     private bool _automaticRollResolved;
     private bool _manualPrecipitationPending;
     private bool _hasRestoreWeather;
-    private bool _automaticMonitorLogged;
     private float _phaseStartedAt;
     private float _phaseEndsAt;
 
     internal WeatherControlService(
         ExtremeWeatherConfig settings,
-        ManualLogSource logger,
         Action activateExtremeEffects)
     {
         _settings = settings;
-        _logger = logger;
         _activateExtremeEffects = activateExtremeEffects;
     }
 
@@ -185,7 +181,7 @@ internal sealed class WeatherControlService
     {
         state = default;
         var controller = WeatherController.Instance;
-        var debug = controller ? controller.WeatherDebug : null;
+        var debug = controller?.WeatherDebug;
         if (debug == null)
         {
             return false;
@@ -196,10 +192,10 @@ internal sealed class WeatherControlService
         state.Fog = debug.Fog;
         state.Rain = debug.Rain;
         state.ThunderProbability = debug.LightningThunderProbability;
-        state.Temperature = debug.Temperature;
+        state.Temperature = ReadTemperature(debug);
         state.WindMagnitude = debug.WindMagnitude;
         state.WindDirection = debug.WindDirection;
-        state.TopWindDirection = debug.TopWindDirection;
+        state.TopWindDirection = ReadTopWind(debug);
         return true;
     }
 
@@ -217,7 +213,7 @@ internal sealed class WeatherControlService
     internal bool Apply(ControlledWeather state, bool rememberCurrent = true,
         bool preserveAutomaticStorm = false)
     {
-        if (!Plugin.EffectsAllowed)
+        if (!WeatherRuntime.EffectsAllowed)
         {
             return false;
         }
@@ -228,7 +224,6 @@ internal sealed class WeatherControlService
             _manualPrecipitationPending = false;
             AutomaticEffectStrength = 0f;
             AutomaticStormStatus = "Automatic storm stopped by manual weather";
-            _logger.LogInfo("Automatic storm stopped by a manual weather preset.");
         }
 
         var applied = ApplyState(state, rememberCurrent);
@@ -242,27 +237,29 @@ internal sealed class WeatherControlService
 
     internal bool ApplyExtremeStorm()
     {
-        if (!Plugin.EffectsAllowed)
+        if (!WeatherRuntime.EffectsAllowed)
         {
             return false;
         }
         _automaticRollResolved = true;
         _manualPrecipitationPending = false;
-        _automaticPhase = AutomaticStormPhase.Complete;
-        AutomaticEffectStrength = 0f;
-        if (!ApplyState(ControlledWeather.ExtremeStorm(), true))
+        var target = ControlledWeather.ExtremeStorm();
+        if (!ApplyState(target, true))
         {
             return false;
         }
 
-        AutomaticStormStatus = "Manual extreme storm";
+        _phaseTargetWeather = target;
+        _automaticPhase = AutomaticStormPhase.Peak;
+        AutomaticEffectStrength = 1f;
+        AutomaticStormStatus = "Manual extreme storm at 100% until raid end";
         _activateExtremeEffects();
         return true;
     }
 
     internal bool RestoreDynamicWeather()
     {
-        if (!Plugin.EffectsAllowed)
+        if (!WeatherRuntime.EffectsAllowed)
         {
             return false;
         }
@@ -291,7 +288,6 @@ internal sealed class WeatherControlService
         _hasRestoreWeather = false;
         _automaticRollResolved = false;
         _manualPrecipitationPending = false;
-        _automaticMonitorLogged = false;
         AutomaticEffectStrength = 0f;
         if (!_settings.Enabled.Value || !_settings.AutomaticStormsEnabled.Value)
         {
@@ -350,7 +346,7 @@ internal sealed class WeatherControlService
 
     internal bool SetTime(int hour, int minute)
     {
-        if (!Plugin.TimeControlsAllowed)
+        if (!WeatherRuntime.TimeControlsAllowed)
         {
             return false;
         }
@@ -370,23 +366,23 @@ internal sealed class WeatherControlService
             Mathf.Clamp(hour, 0, 23),
             Mathf.Clamp(minute, 0, 59),
             0,
-            current.Kind);
+            (DateTimeKind)(int)current.Kind);
 
         var controller = WeatherController.Instance;
-        if (controller && controller.WeatherDebug != null)
+        if (controller != null && controller.WeatherDebug != null)
         {
             if (controller.WeatherDebug.Date == null)
             {
                 controller.WeatherDebug.Date = new TOD_CycleParameters();
             }
-            controller.WeatherDebug.Date.DateTime = target;
-            controller.SetDebugDate();
+            controller.WeatherDebug.Date.DateTime = new Il2CppSystem.DateTime(target.Ticks, (Il2CppSystem.DateTimeKind)(int)target.Kind);
+            controller.UpdateDateTime(new Il2CppSystem.DateTime(target.Ticks, (Il2CppSystem.DateTimeKind)(int)target.Kind));
         }
 
-        gameDateTime.ResetForce(target);
+        gameDateTime.ResetForce(new Il2CppSystem.DateTime(target.Ticks, (Il2CppSystem.DateTimeKind)(int)target.Kind));
         if (TOD_Sky.Instantiated && TOD_Sky.Instance?.Cycle != null)
         {
-            TOD_Sky.Instance.Cycle.DateTime = target;
+            TOD_Sky.Instance.Cycle.DateTime = new Il2CppSystem.DateTime(target.Ticks, (Il2CppSystem.DateTimeKind)(int)target.Kind);
         }
         return true;
     }
@@ -405,7 +401,8 @@ internal sealed class WeatherControlService
             return false;
         }
 
-        current = gameDateTime.Calculate();
+        var date = gameDateTime.Calculate();
+        current = new DateTime(date.Ticks, (DateTimeKind)(int)date.Kind);
         return true;
     }
 
@@ -414,7 +411,6 @@ internal sealed class WeatherControlService
         _hasRestoreWeather = false;
         _automaticRollResolved = false;
         _manualPrecipitationPending = false;
-        _automaticMonitorLogged = false;
         AutomaticEffectStrength = 0f;
         _automaticPhase = AutomaticStormPhase.None;
         AutomaticStormStatus = "Waiting for raid";
@@ -444,13 +440,13 @@ internal sealed class WeatherControlService
                 && manualWeather.DebugEnabled
                 && manualWeather.Rain > 0f)
             {
-                RollAutomaticStorm(manualWeather, "manual precipitation");
+                RollAutomaticStorm(manualWeather);
             }
             return;
         }
 
         var controller = WeatherController.Instance;
-        if (!controller || controller.WeatherDebug == null || controller.WeatherCurve == null)
+        if (controller == null || controller.WeatherDebug == null || controller.WeatherCurve == null)
         {
             AutomaticStormStatus = "Waiting for weather controller";
             return;
@@ -462,24 +458,13 @@ internal sealed class WeatherControlService
             return;
         }
 
-        if (!_automaticMonitorLogged)
-        {
-            var source = controller.WeatherDebug.Enabled ? "controlled" : "dynamic";
-            _logger.LogInfo(
-                $"Automatic storm monitor active: source={source}, rendered precipitation={currentWeather.Rain:0.000}, curve precipitation={controller.WeatherCurve.Rain:0.000}.");
-            _automaticMonitorLogged = true;
-        }
-
         if (currentWeather.Rain <= 0f)
         {
             AutomaticStormStatus = "Waiting for rain or snow";
             return;
         }
 
-        var precipitationSource = controller.WeatherDebug.Enabled
-            ? "controlled precipitation"
-            : "natural precipitation";
-        RollAutomaticStorm(currentWeather, precipitationSource);
+        RollAutomaticStorm(currentWeather);
     }
 
     private void UpdateDevelopmentDelay()
@@ -504,9 +489,6 @@ internal sealed class WeatherControlService
         _automaticPhase = AutomaticStormPhase.Building;
         ApplyState(_phaseStartWeather, false);
         AutomaticStormStatus = $"{Capitalize(WeatherSeason.PrecipitationName)} and wind intensifying";
-        _logger.LogInfo(
-            $"Automatic {(WeatherSeason.IsWinter ? "snowstorm" : "rainstorm")} entered the build-up phase; "
-            + $"duration={(_phaseEndsAt - _phaseStartedAt):0}s.");
     }
 
     private void UpdateBuildUp()
@@ -533,7 +515,6 @@ internal sealed class WeatherControlService
         stormWithoutThunder.ThunderProbability = 0f;
         ApplyState(stormWithoutThunder, false);
         AutomaticStormStatus = WeatherSeason.IsWinter ? "Severe snowstorm" : "Severe storm - thunder approaching";
-        _logger.LogInfo("Automatic storm reached full precipitation and wind; thunder delay started for 120s.");
     }
 
     private void UpdateThunderDelay()
@@ -553,8 +534,6 @@ internal sealed class WeatherControlService
         ApplyState(_phaseTargetWeather, false);
         AutomaticStormStatus = "Full extreme storm until raid end";
         _activateExtremeEffects();
-        _logger.LogInfo(
-            $"Automatic {(WeatherSeason.IsWinter ? "snowstorm" : "thunderstorm")} entered the peak phase and will remain active until raid end.");
     }
 
     private void UpdatePeak()
@@ -568,7 +547,7 @@ internal sealed class WeatherControlService
     {
         state = default;
         var controller = WeatherController.Instance;
-        if (!controller || controller.WeatherCurve == null)
+        if (controller == null || controller.WeatherCurve == null)
         {
             return false;
         }
@@ -581,16 +560,18 @@ internal sealed class WeatherControlService
     private static void OverrideWithRenderedPrecipitation(ref ControlledWeather state)
     {
         var controller = WeatherController.Instance;
-        if (controller && controller.RainController != null)
+        if (controller != null && WeatherPrecipitation.Controller != null)
         {
-            state.Rain = Mathf.Clamp01(RainController.Intensity);
+            state.Rain = Mathf.Clamp01(WeatherSeason.IsWinter
+                ? PrecipitationController.SnowIntensity
+                : PrecipitationController.Intensity);
         }
     }
 
     private bool ApplyState(ControlledWeather state, bool rememberCurrent)
     {
         var controller = WeatherController.Instance;
-        var debug = controller ? controller.WeatherDebug : null;
+        var debug = controller?.WeatherDebug;
         if (debug == null)
         {
             return false;
@@ -605,10 +586,9 @@ internal sealed class WeatherControlService
         debug.Fog = Mathf.Clamp(state.Fog, 0f, 0.35f);
         debug.Rain = Mathf.Clamp01(state.Rain);
         debug.LightningThunderProbability = WeatherSeason.IsWinter ? 0f : Mathf.Clamp01(state.ThunderProbability);
-        debug.Temperature = Mathf.Clamp(state.Temperature, -50f, 50f);
         debug.WindMagnitude = Mathf.Clamp01(state.WindMagnitude);
         debug.WindDirection = state.WindDirection;
-        debug.TopWindDirection = state.TopWindDirection;
+        WriteAdditionalWeather(debug, state.Temperature, state.TopWindDirection);
         debug.Enabled = state.DebugEnabled;
         return true;
     }
@@ -632,7 +612,7 @@ internal sealed class WeatherControlService
         }
 
         var controller = WeatherController.Instance;
-        var debug = controller ? controller.WeatherDebug : null;
+        var debug = controller?.WeatherDebug;
         if (debug == null)
         {
             return false;
@@ -676,7 +656,7 @@ internal sealed class WeatherControlService
         AutomaticStormStatus = "Manual rain detected - storm roll pending";
     }
 
-    private void RollAutomaticStorm(ControlledWeather currentWeather, string source)
+    private void RollAutomaticStorm(ControlledWeather currentWeather)
     {
         _automaticRollResolved = true;
         var roll = UnityEngine.Random.Range(0f, 100f);
@@ -686,8 +666,6 @@ internal sealed class WeatherControlService
             _automaticPhase = AutomaticStormPhase.Complete;
             AutomaticEffectStrength = 0f;
             AutomaticStormStatus = "Rain detected, storm not selected";
-            _logger.LogInfo(
-                $"Automatic storm skipped after {source}: roll {roll:0.0}, chance {chance:0.0}%.");
             return;
         }
 
@@ -700,9 +678,6 @@ internal sealed class WeatherControlService
         _automaticPhase = AutomaticStormPhase.DevelopmentDelay;
         AutomaticEffectStrength = 0f;
         AutomaticStormStatus = "Storm selected - rain remains steady";
-        _logger.LogInfo(
-            $"Automatic {(WeatherSeason.IsWinter ? "snowstorm" : "rainstorm")} selected after {source}: "
-            + $"roll {roll:0.0}, chance {chance:0.0}%. Development delay={(_phaseEndsAt - _phaseStartedAt):0}s.");
     }
 
     private bool IsAutomaticStormRunning()
@@ -718,7 +693,7 @@ internal sealed class WeatherControlService
         var target = ControlledWeather.ExtremeStorm();
         target.Temperature = initialWeather.Temperature;
         var direction = UnityEngine.Random.Range(1, WeatherNode.WindDirections.Length);
-        target.WindDirection = (WeatherDebug.Direction)direction;
+        target.WindDirection = (EWindDirection)direction;
         target.TopWindDirection = WeatherNode.WindDirections[direction];
         return target;
     }
@@ -732,6 +707,41 @@ internal sealed class WeatherControlService
     {
         var totalSeconds = Mathf.Max(0, Mathf.CeilToInt(_phaseEndsAt - Time.unscaledTime));
         return $"{totalSeconds / 60}:{totalSeconds % 60:00}";
+    }
+
+    private static float ReadTemperature(IWeatherDebug debug)
+    {
+        var current = debug.TryCast<EmptyWeatherDebugController>();
+        return current != null ? current.Temperature : debug.TryCast<WeatherDebug>()?.Temperature ?? 0f;
+    }
+
+    private static Vector2 ReadTopWind(IWeatherDebug debug)
+    {
+        var current = debug.TryCast<EmptyWeatherDebugController>();
+        return current != null ? current.TopWindDirection : debug.TryCast<WeatherDebug>()?.TopWindDirection ?? Vector2.zero;
+    }
+
+    private static void WriteAdditionalWeather(IWeatherDebug debug, float temperature, Vector2 topWind)
+    {
+        temperature = Mathf.Clamp(temperature, -50f, 50f);
+        var current = debug.TryCast<EmptyWeatherDebugController>();
+        if (current != null)
+        {
+            current.Temperature = temperature;
+            current.TopWindDirection = topWind;
+            current.TopWind = topWind;
+            current.Wind = WeatherNode.WindDirections[(int)current.WindDirection] * current.WindMagnitude;
+            current.Cloudiness = current.CloudDensity;
+        }
+        else
+        {
+            var legacy = debug.TryCast<WeatherDebug>();
+            if (legacy != null)
+            {
+                legacy.Temperature = temperature;
+                legacy.TopWindDirection = topWind;
+            }
+        }
     }
 
     private static string Capitalize(string value)

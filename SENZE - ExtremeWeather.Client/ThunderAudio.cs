@@ -1,10 +1,10 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using BepInEx.Logging;
 using EFT.Weather;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace SenzeExtremeWeather;
 
@@ -66,7 +66,6 @@ internal sealed class ThunderAudio
             yield break;
         }
 
-        _audioFiles.AddRange(Directory.GetFiles(audioDirectory, "*.mp3"));
         _audioFiles.AddRange(Directory.GetFiles(audioDirectory, "*.wav"));
         _audioFiles.Sort(System.StringComparer.OrdinalIgnoreCase);
         _logger.LogInfo($"Discovered {_audioFiles.Count} thunder sound file(s) for on-demand playback.");
@@ -76,7 +75,7 @@ internal sealed class ThunderAudio
     internal void Play(float delay, bool strong, ThunderStyle style = ThunderStyle.Random,
         Vector3? worldPosition = null, float sourceDistance = 0f)
     {
-        if (!Plugin.EffectsAllowed || WeatherSeason.IsWinter)
+        if (!WeatherRuntime.EffectsAllowed || WeatherSeason.IsWinter)
         {
             return;
         }
@@ -122,177 +121,180 @@ internal sealed class ThunderAudio
         Vector3? worldPosition, float sourceDistance, int playbackGeneration)
     {
         var path = SelectAudioPath();
-        var audioType = string.Equals(Path.GetExtension(path), ".wav", System.StringComparison.OrdinalIgnoreCase)
-            ? AudioType.WAV
-            : AudioType.MPEG;
-
-        using (var request = UnityWebRequestMultimedia.GetAudioClip(new System.Uri(path).AbsoluteUri, audioType))
+        var downloadedClip = LoadClip(path);
+        if (downloadedClip == null)
         {
-            var downloadHandler = request.downloadHandler as DownloadHandlerAudioClip;
-            if (downloadHandler != null)
-            {
-                downloadHandler.streamAudio = false;
-                downloadHandler.compressed = false;
-            }
-
-            yield return request.SendWebRequest();
-            if (_disposed || playbackGeneration != _playbackGeneration || WeatherSeason.IsWinter || !Plugin.EffectsAllowed)
-            {
-                yield break;
-            }
-            if (request.result != UnityWebRequest.Result.Success)
-            {
-                _logger.LogWarning($"Could not load thunder sound '{Path.GetFileName(path)}': {request.error}");
-                yield break;
-            }
-
-            var downloadedClip = DownloadHandlerAudioClip.GetContent(request);
-            if (downloadedClip == null || downloadedClip.samples <= 0)
-            {
-                _logger.LogWarning(
-                    $"Thunder sound '{Path.GetFileName(path)}' decoded without samples; state={downloadedClip?.loadState}.");
-                yield break;
-            }
-
-            downloadedClip.name = Path.GetFileNameWithoutExtension(path) + "-live";
-            if (!_clipAnalysis.TryGetValue(path, out var analysis))
-            {
-                analysis = new ClipAnalysis();
-                yield return AnalyzeClipCoroutine(downloadedClip, analysis);
-                if (_disposed || playbackGeneration != _playbackGeneration || WeatherSeason.IsWinter || !Plugin.EffectsAllowed)
-                {
-                    Object.Destroy(downloadedClip);
-                    yield break;
-                }
-                _clipAnalysis[path] = analysis;
-            }
-            StartOldestVoiceFadeIfNeeded();
-
-            var style = ResolveStyle(requestedStyle);
-            var origin = ResolveOrigin(worldPosition, delay);
-            var voice = CreateVoice(downloadedClip, origin);
-            _activeVoices.Add(voice);
-
-            var firstAudibleSample = analysis.FirstAudibleFrame;
-            var playbackClip = downloadedClip;
-            if (style == ThunderStyle.ClapAndRumble)
-            {
-                voice.ClapClip = CreateClapClip(downloadedClip, analysis.PeakFrame);
-                if (voice.ClapClip != null)
-                {
-                    playbackClip = voice.ClapClip;
-                }
-                else
-                {
-                    style = ThunderStyle.RollingRumble;
-                }
-            }
-
-            var configuredVolume = _settings.ThunderVolume.Value / 100f * _settings.ThunderImpact.Value / 100f;
-            var distanceFactor = Mathf.Lerp(1f, 0.76f,
-                Mathf.InverseLerp(_settings.ThunderDelayMinimum.Value, _settings.ThunderDelayMaximum.Value, delay));
-            var coverFactor = RainController.IsCameraUnderRain
-                ? 1f
-                : _settings.IndoorThunderVolume.Value / 100f;
-            var styleVolume = GetStyleVolume(style);
-            var loudBoost = style == ThunderStyle.ClapAndRumble
-                ? _settings.LoudThunderBoost.Value / 100f
-                : 1f;
-            var impactVolume = Mathf.Clamp01(configuredVolume * distanceFactor * coverFactor * styleVolume * loudBoost);
-            var rumbleVolume = style == ThunderStyle.ClapAndRumble
-                ? Mathf.Clamp01(configuredVolume * distanceFactor * coverFactor * Random.Range(0.64f, 0.86f))
-                : 0f;
-
-            voice.ImpactSource.clip = playbackClip;
-            voice.ImpactSource.volume = impactVolume;
-            voice.ImpactSource.pitch = GetPitch(style, false);
-            voice.ImpactSource.timeSamples = style == ThunderStyle.ClapAndRumble
-                ? 0
-                : Mathf.Min(firstAudibleSample, playbackClip.samples - 1);
-            voice.ImpactSource.Play();
-
-            if (style == ThunderStyle.ClapAndRumble)
-            {
-                voice.RumbleSource.clip = downloadedClip;
-                voice.RumbleSource.volume = rumbleVolume * 0.55f;
-                voice.RumbleSource.pitch = GetPitch(style, true);
-                voice.RumbleSource.timeSamples = Mathf.Min(firstAudibleSample, downloadedClip.samples - 1);
-                voice.RumbleSource.Play();
-            }
-
-            var naturalLength = Mathf.Max(playbackClip.length / Mathf.Abs(voice.ImpactSource.pitch),
-                style == ThunderStyle.ClapAndRumble
-                    ? downloadedClip.length / Mathf.Abs(voice.RumbleSource.pitch)
-                    : 0f);
-            var minimumDuration = Mathf.Min(
-                _settings.ThunderDurationMinimum.Value,
-                _settings.ThunderDurationMaximum.Value);
-            var maximumDuration = Mathf.Max(
-                _settings.ThunderDurationMinimum.Value,
-                _settings.ThunderDurationMaximum.Value);
-            var eventLength = Mathf.Min(naturalLength, Random.Range(minimumDuration, maximumDuration));
-
-            var minimumFade = Mathf.Min(
-                _settings.ThunderFadeOutMinimum.Value,
-                _settings.ThunderFadeOutMaximum.Value);
-            var maximumFade = Mathf.Max(
-                _settings.ThunderFadeOutMinimum.Value,
-                _settings.ThunderFadeOutMaximum.Value);
-            var fadeLength = Mathf.Min(Random.Range(minimumFade, maximumFade), eventLength * 0.82f);
-            var fadeStartedAt = eventLength - fadeLength;
-            var attackLength = GetAttackLength(style, fadeStartedAt);
-            var bodyEndGain = style == ThunderStyle.SoftRumble
-                ? Random.Range(0.58f, 0.78f)
-                : Random.Range(0.62f, 0.82f);
-
-            _logger.LogInfo(
-                $"Thunder requested from live file: file={Path.GetFileName(path)}, style={style}, "
-                + $"samples={downloadedClip.samples}, volume={impactVolume:0.00}, duration={eventLength:0.00}s, "
-                + $"fade={fadeLength:0.00}s, directionality={_settings.ThunderSpatialBlend.Value}%, "
-                + $"distance={sourceDistance:0}m, activeVoices={_activeVoices.Count}, visualStrong={strong}.");
-
-            yield return null;
-
-            if (_disposed || playbackGeneration != _playbackGeneration)
-            {
-                yield break;
-            }
-            if (!voice.ImpactSource.isPlaying)
-            {
-                _logger.LogWarning(
-                    $"Live thunder AudioSource did not start. Clip state={playbackClip.loadState}, "
-                    + $"samples={playbackClip.samples}, active={voice.GameObject.activeInHierarchy}.");
-                ReleaseVoice(voice);
-                yield break;
-            }
-
-            var startedAt = Time.unscaledTime;
-            while (!_disposed
-                && !WeatherSeason.IsWinter && Plugin.EffectsAllowed
-                && playbackGeneration == _playbackGeneration
-                && Time.unscaledTime - startedAt < eventLength)
-            {
-                var elapsed = Time.unscaledTime - startedAt;
-                var naturalFade = CalculateNaturalFade(elapsed, fadeStartedAt, fadeLength);
-                var forcedFade = CalculateForcedFade(voice);
-
-                var impactEnvelope = CalculateImpactEnvelope(
-                    style, elapsed, attackLength, fadeStartedAt, bodyEndGain);
-                var rumbleEnvelope = CalculateRumbleEnvelope(
-                    style, elapsed, attackLength, fadeStartedAt, bodyEndGain);
-                var finalFade = Mathf.Clamp01(Mathf.Min(naturalFade, forcedFade));
-
-                voice.ImpactSource.volume = impactVolume * impactEnvelope * finalFade;
-                voice.RumbleSource.volume = rumbleVolume * rumbleEnvelope * finalFade;
-                if (finalFade <= 0.001f)
-                {
-                    break;
-                }
-                yield return null;
-            }
-
-            ReleaseVoice(voice);
+            yield break;
         }
+
+        downloadedClip.name = Path.GetFileNameWithoutExtension(path) + "-live";
+        if (!_clipAnalysis.TryGetValue(path, out var analysis))
+        {
+            analysis = new ClipAnalysis();
+            yield return AnalyzeClipCoroutine(downloadedClip, analysis);
+            if (_disposed || playbackGeneration != _playbackGeneration || WeatherSeason.IsWinter || !WeatherRuntime.EffectsAllowed)
+            {
+                Object.Destroy(downloadedClip);
+                yield break;
+            }
+            _clipAnalysis[path] = analysis;
+        }
+        StartOldestVoiceFadeIfNeeded();
+
+        var style = ResolveStyle(requestedStyle);
+        var origin = ResolveOrigin(worldPosition, delay);
+        var voice = CreateVoice(downloadedClip, origin);
+        _activeVoices.Add(voice);
+
+        var firstAudibleSample = analysis.FirstAudibleFrame;
+        var playbackClip = downloadedClip;
+        if (style == ThunderStyle.ClapAndRumble)
+        {
+            voice.ClapClip = CreateClapClip(downloadedClip, analysis.PeakFrame);
+            if (voice.ClapClip != null)
+            {
+                playbackClip = voice.ClapClip;
+            }
+            else
+            {
+                style = ThunderStyle.RollingRumble;
+            }
+        }
+
+        var configuredVolume = _settings.ThunderVolume.Value / 100f * _settings.ThunderImpact.Value / 100f;
+        var distanceFactor = Mathf.Lerp(1f, 0.76f,
+            Mathf.InverseLerp(_settings.ThunderDelayMinimum.Value, _settings.ThunderDelayMaximum.Value, delay));
+        var coverFactor = WeatherPrecipitation.IsCameraOutside
+            ? 1f
+            : _settings.IndoorThunderVolume.Value / 100f;
+        var styleVolume = GetStyleVolume(style);
+        var loudBoost = style == ThunderStyle.ClapAndRumble
+            ? _settings.LoudThunderBoost.Value / 100f
+            : 1f;
+        var impactVolume = Mathf.Clamp01(configuredVolume * distanceFactor * coverFactor * styleVolume * loudBoost);
+        var rumbleVolume = style == ThunderStyle.ClapAndRumble
+            ? Mathf.Clamp01(configuredVolume * distanceFactor * coverFactor * Random.Range(0.64f, 0.86f))
+            : 0f;
+
+        voice.ImpactSource.clip = playbackClip;
+        voice.ImpactSource.volume = impactVolume;
+        voice.ImpactSource.pitch = GetPitch(style, false);
+        voice.ImpactSource.timeSamples = style == ThunderStyle.ClapAndRumble
+            ? 0
+            : Mathf.Min(firstAudibleSample, playbackClip.samples - 1);
+        voice.ImpactSource.Play();
+
+        if (style == ThunderStyle.ClapAndRumble)
+        {
+            voice.RumbleSource.clip = downloadedClip;
+            voice.RumbleSource.volume = rumbleVolume * 0.55f;
+            voice.RumbleSource.pitch = GetPitch(style, true);
+            voice.RumbleSource.timeSamples = Mathf.Min(firstAudibleSample, downloadedClip.samples - 1);
+            voice.RumbleSource.Play();
+        }
+
+        var naturalLength = Mathf.Max(playbackClip.length / Mathf.Abs(voice.ImpactSource.pitch),
+            style == ThunderStyle.ClapAndRumble
+                ? downloadedClip.length / Mathf.Abs(voice.RumbleSource.pitch)
+                : 0f);
+        var minimumDuration = Mathf.Min(
+            _settings.ThunderDurationMinimum.Value,
+            _settings.ThunderDurationMaximum.Value);
+        var maximumDuration = Mathf.Max(
+            _settings.ThunderDurationMinimum.Value,
+            _settings.ThunderDurationMaximum.Value);
+        var eventLength = Mathf.Min(naturalLength, Random.Range(minimumDuration, maximumDuration));
+
+        var minimumFade = Mathf.Min(
+            _settings.ThunderFadeOutMinimum.Value,
+            _settings.ThunderFadeOutMaximum.Value);
+        var maximumFade = Mathf.Max(
+            _settings.ThunderFadeOutMinimum.Value,
+            _settings.ThunderFadeOutMaximum.Value);
+        var fadeLength = Mathf.Min(Random.Range(minimumFade, maximumFade), eventLength * 0.82f);
+        var fadeStartedAt = eventLength - fadeLength;
+        var attackLength = GetAttackLength(style, fadeStartedAt);
+        var bodyEndGain = style == ThunderStyle.SoftRumble
+            ? Random.Range(0.58f, 0.78f)
+            : Random.Range(0.62f, 0.82f);
+
+
+        yield return null;
+
+        if (_disposed || playbackGeneration != _playbackGeneration)
+        {
+            yield break;
+        }
+        if (!voice.ImpactSource.isPlaying)
+        {
+            _logger.LogWarning(
+                $"Live thunder AudioSource did not start. Clip state={playbackClip.loadState}, "
+                + $"samples={playbackClip.samples}, active={voice.GameObject.activeInHierarchy}.");
+            ReleaseVoice(voice);
+            yield break;
+        }
+
+        var startedAt = Time.unscaledTime;
+        while (!_disposed
+            && !WeatherSeason.IsWinter && WeatherRuntime.EffectsAllowed
+            && playbackGeneration == _playbackGeneration
+            && Time.unscaledTime - startedAt < eventLength)
+        {
+            var elapsed = Time.unscaledTime - startedAt;
+            var naturalFade = CalculateNaturalFade(elapsed, fadeStartedAt, fadeLength);
+            var forcedFade = CalculateForcedFade(voice);
+
+            var impactEnvelope = CalculateImpactEnvelope(
+                style, elapsed, attackLength, fadeStartedAt, bodyEndGain);
+            var rumbleEnvelope = CalculateRumbleEnvelope(
+                style, elapsed, attackLength, fadeStartedAt, bodyEndGain);
+            var finalFade = Mathf.Clamp01(Mathf.Min(naturalFade, forcedFade));
+
+            voice.ImpactSource.volume = impactVolume * impactEnvelope * finalFade;
+            voice.RumbleSource.volume = rumbleVolume * rumbleEnvelope * finalFade;
+            if (finalFade <= 0.001f)
+            {
+                break;
+            }
+            yield return null;
+        }
+
+        ReleaseVoice(voice);
+    }
+
+    private AudioClip LoadClip(string path)
+    {
+        float[] samples;
+        int channels;
+        int sampleRate;
+        try
+        {
+            samples = PcmWaveReader.Read(path, out channels, out sampleRate);
+        }
+        catch (IOException exception)
+        {
+            _logger.LogWarning($"Could not read thunder WAV '{Path.GetFileName(path)}': {exception.Message}");
+            return null;
+        }
+        catch (InvalidDataException exception)
+        {
+            _logger.LogWarning($"Invalid thunder WAV '{Path.GetFileName(path)}': {exception.Message}");
+            return null;
+        }
+
+        var clip = AudioClip.Create(Path.GetFileNameWithoutExtension(path), samples.Length / channels, channels, sampleRate, false);
+        if (clip == null)
+        {
+            _logger.LogWarning($"Could not create thunder AudioClip '{Path.GetFileName(path)}'.");
+            return null;
+        }
+        if (!clip.SetData(new Il2CppStructArray<float>(samples), 0))
+        {
+            Object.Destroy(clip);
+            _logger.LogWarning($"Could not fill thunder AudioClip '{Path.GetFileName(path)}'.");
+            return null;
+        }
+        return clip;
     }
 
     private string SelectAudioPath()
@@ -563,14 +565,14 @@ internal sealed class ThunderAudio
         var peakFrame = 0;
         var peakAmplitude = 0f;
         var blockIndex = 0;
-        var samples = new float[framesPerBlock * clip.channels];
+        var samples = new Il2CppStructArray<float>(framesPerBlock * clip.channels);
 
         for (var offsetFrame = 0; offsetFrame < clip.samples; offsetFrame += framesPerBlock)
         {
             var frameCount = Mathf.Min(framesPerBlock, clip.samples - offsetFrame);
             if (frameCount != framesPerBlock)
             {
-                samples = new float[frameCount * clip.channels];
+                samples = new Il2CppStructArray<float>(frameCount * clip.channels);
             }
             if (!clip.GetData(samples, offsetFrame))
             {
@@ -613,7 +615,7 @@ internal sealed class ThunderAudio
     {
         var clapStartFrame = Mathf.Max(0, peakFrame - source.frequency / 12);
         var clapFrameCount = Mathf.Min(source.samples - clapStartFrame, source.frequency * 3);
-        var clapSamples = new float[clapFrameCount * source.channels];
+        var clapSamples = new Il2CppStructArray<float>(clapFrameCount * source.channels);
         if (!source.GetData(clapSamples, clapStartFrame))
         {
             return null;

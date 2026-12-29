@@ -1,19 +1,14 @@
 using System.Collections.Generic;
-using System.Reflection;
-using BepInEx.Logging;
 using Comfort.Common;
 using EFT;
 using EFT.HealthSystem;
 using EFT.Weather;
-using HarmonyLib;
 using UnityEngine;
-using UnityEngine.Audio;
 
 namespace SenzeExtremeWeather;
 
 internal sealed class LightningEffects
 {
-    private static readonly FieldInfo TinnitusClipField = AccessTools.Field(typeof(Player), "_tinnitus");
 
     private sealed class PendingThunder
     {
@@ -30,20 +25,17 @@ internal sealed class LightningEffects
     private readonly ThunderAudio _thunderAudio;
     private readonly SevereWeatherOverlay _overlay;
     private readonly BodycamInterferenceBridge _bodycamInterference;
-    private readonly ManualLogSource _logger;
     private readonly List<PendingThunder> _pendingThunder = new List<PendingThunder>();
     private float _nextLightningAt;
     private bool _wasActive;
 
     internal LightningEffects(ExtremeWeatherConfig settings, ThunderAudio thunderAudio,
-        SevereWeatherOverlay overlay, BodycamInterferenceBridge bodycamInterference,
-        ManualLogSource logger)
+        SevereWeatherOverlay overlay, BodycamInterferenceBridge bodycamInterference)
     {
         _settings = settings;
         _thunderAudio = thunderAudio;
         _overlay = overlay;
         _bodycamInterference = bodycamInterference;
-        _logger = logger;
     }
 
     internal void Update(float stormStrength, bool active)
@@ -113,22 +105,11 @@ internal sealed class LightningEffects
         {
             TriggerNativeVisionStun(distance);
         }
-        if (_settings.NearStrikeTinnitusEnabled.Value
-            && hasOrigin
-            && distance <= _settings.NearStrikeTinnitusDistance.Value)
-        {
-            TriggerNativeTinnitus(distance);
-        }
 
         if (scheduleThunder)
         {
             var delay = Random.Range(0.05f, 0.18f);
             ScheduleThunder(delay, true, ThunderStyle.ClapAndRumble, hasOrigin, origin, distance);
-            _logger.LogInfo($"Near lightning strike triggered; loud thunder scheduled in {delay:0.00}s.");
-        }
-        else
-        {
-            _logger.LogInfo("Near lightning strike triggered without thunder.");
         }
         return true;
     }
@@ -146,14 +127,7 @@ internal sealed class LightningEffects
     internal void TriggerVisionEffectNow()
     {
         _overlay.TriggerNearStrikeVisionEffectNow();
-        var nativeStun = TriggerNativeVisionStun(_settings.NearStrikeDistanceMinimum.Value);
-        _logger.LogInfo(
-            $"Near-strike vision effect triggered from the debug menu; nativeStun={nativeStun}.");
-    }
-
-    internal bool TriggerTinnitusNow()
-    {
-        return TriggerNativeTinnitus(_settings.NearStrikeDistanceMinimum.Value);
+        TriggerNativeVisionStun(_settings.NearStrikeDistanceMinimum.Value);
     }
 
     internal void Reset()
@@ -204,18 +178,13 @@ internal sealed class LightningEffects
         if (scheduleThunder)
         {
             ScheduleThunder(delay, strong, ThunderStyle.Random, hasOrigin, origin, distance);
-            _logger.LogInfo($"Lightning triggered; thunder scheduled in {delay:0.00}s.");
-        }
-        else
-        {
-            _logger.LogInfo("Distant lightning triggered without scheduled thunder.");
         }
     }
 
     private void ScheduleThunder(float delay, bool strong, ThunderStyle style,
         bool hasOrigin, Vector3 origin, float distance)
     {
-        if (WeatherSeason.IsWinter || !Plugin.EffectsAllowed)
+        if (WeatherSeason.IsWinter || !WeatherRuntime.EffectsAllowed)
         {
             return;
         }
@@ -233,7 +202,7 @@ internal sealed class LightningEffects
 
     private void UpdateThunder()
     {
-        if (WeatherSeason.IsWinter || !Plugin.EffectsAllowed)
+        if (WeatherSeason.IsWinter || !WeatherRuntime.EffectsAllowed)
         {
             _pendingThunder.Clear();
             _thunderAudio.Reset();
@@ -259,56 +228,6 @@ internal sealed class LightningEffects
         var minimum = Mathf.Min(_settings.LightningIntervalMinimum.Value, _settings.LightningIntervalMaximum.Value);
         var maximum = Mathf.Max(_settings.LightningIntervalMinimum.Value, _settings.LightningIntervalMaximum.Value);
         _nextLightningAt = Time.unscaledTime + Random.Range(minimum, maximum);
-    }
-
-    private bool TriggerNativeTinnitus(float distance)
-    {
-        if (!Singleton<GameWorld>.Instantiated)
-        {
-            return false;
-        }
-
-        var player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player == null)
-        {
-            return false;
-        }
-
-        var healthController = player.ActiveHealthController;
-        if (healthController == null)
-        {
-            _logger.LogWarning("Native tinnitus was not started because the local health controller is unavailable.");
-            return false;
-        }
-
-        var tinnitusClip = TinnitusClipField?.GetValue(player) as AudioClip;
-        if (tinnitusClip == null)
-        {
-            _logger.LogWarning("Native tinnitus was not started because Tarkov's player tinnitus clip is unavailable.");
-            return false;
-        }
-
-        if (healthController.FindActiveEffect<ActiveHealthController.Stun>(EBodyPart.Common) == null
-            && !EnsureTinnitusStun(player))
-        {
-            _logger.LogWarning("Native tinnitus was not started because SPT's required common-body stun could not be created.");
-            return false;
-        }
-
-        if (!Singleton<BetterAudio>.Instantiated)
-        {
-            _logger.LogWarning("Native tinnitus was not started because BetterAudio is unavailable.");
-            return false;
-        }
-
-        var duration = _settings.NearStrikeTinnitusDuration.Value;
-        Singleton<BetterAudio>.Instance.StartTinnitusEffect(duration * 0.5f, tinnitusClip);
-        var commonStunActive = healthController
-            .FindActiveEffect<ActiveHealthController.Stun>(EBodyPart.Common) != null;
-        _logger.LogInfo(
-            $"Native near-strike tinnitus started: clip={tinnitusClip.name}, duration={duration:0.0}s, "
-            + $"distance={distance:0}m, commonStun={commonStunActive}.");
-        return true;
     }
 
     private bool TriggerNativeVisionStun(float distance)
@@ -353,44 +272,7 @@ internal sealed class LightningEffects
 
         var created = healthController
             .FindActiveEffect<ActiveHealthController.Stun>(EBodyPart.Head) != null;
-        _logger.LogInfo(
-            $"Native near-strike vision stun created: strength={strength:0.000}, "
-            + $"effectTime={effectTime:0.00}s, headActive={created}.");
         return created;
     }
 
-    private bool EnsureTinnitusStun(Player player)
-    {
-        var healthController = player.ActiveHealthController;
-        if (healthController == null)
-        {
-            return false;
-        }
-
-        var existingStun = healthController
-            .FindActiveEffect<ActiveHealthController.Stun>(EBodyPart.Common);
-        if (existingStun != null)
-        {
-            return true;
-        }
-
-        const float strength = 0.001f;
-        const float effectTime = 0.05f;
-        var workTime = ActiveHealthController.Stun.StunBuildUpTime
-            + effectTime * strength * player.BlindnessDuration;
-        healthController.AddEffect<ActiveHealthController.Stun>(
-            EBodyPart.Common,
-            0f,
-            workTime,
-            null,
-            strength,
-            null);
-
-        var created = healthController
-            .FindActiveEffect<ActiveHealthController.Stun>(EBodyPart.Common) != null;
-        _logger.LogInfo(
-            $"SPT tinnitus prerequisite created: strength={strength:0.000}, "
-            + $"workTime={workTime:0.00}s, commonBodyActive={created}.");
-        return created;
-    }
 }

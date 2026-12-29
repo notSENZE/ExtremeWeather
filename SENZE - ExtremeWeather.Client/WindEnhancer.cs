@@ -1,4 +1,5 @@
 using System.Reflection;
+using SPTushonka.Reflection.Patching;
 using EFT.Weather;
 using HarmonyLib;
 using UnityEngine;
@@ -10,20 +11,18 @@ internal sealed class WindEnhancer
     private static readonly int BillboardTreesWindPower = Shader.PropertyToID("_BilboardTreesWindPower");
     private static readonly int WindVector = Shader.PropertyToID("_WindVector");
     private static readonly int SpeedTreeWindVector = Shader.PropertyToID("_ST_WindVector");
-    private static readonly FieldInfo WindCalculatorField =
-        AccessTools.Field(typeof(WindController), "_windCalculator");
 
-    private WeatherController _weatherController;
+    private IWeatherController _weatherController;
     private WindController _controller;
     private float _originalRainWindMultiplier;
     private float _originalCloudWindMultiplier;
     private float _originalBillboardTreesWindMultiplier;
     private float _currentMultiplier = 1f;
 
-    internal void Apply(WeatherController weatherController, float stormStrength,
+    internal void Apply(IWeatherController weatherController, float stormStrength,
         int visualBoostPercent, bool winter)
     {
-        var controller = weatherController ? weatherController.WindController : null;
+        var controller = weatherController?.WindController?.TryCast<WindController>();
         if (controller == null)
         {
             Restore();
@@ -76,16 +75,16 @@ internal sealed class WindEnhancer
 
     internal void ReapplyShaderWind()
     {
-        if (_controller != null && _weatherController && _currentMultiplier > 1f)
+        if (_controller != null && _weatherController != null && _currentMultiplier > 1f)
         {
             ApplyShaderWind(_weatherController, _currentMultiplier, false);
         }
     }
 
-    private static void ApplyShaderWind(WeatherController weatherController, float multiplier,
+    private static void ApplyShaderWind(IWeatherController weatherController, float multiplier,
         bool clampToNativeMaximum)
     {
-        var weatherCurve = weatherController ? weatherController.WeatherCurve : null;
+        var weatherCurve = weatherController?.WeatherCurve;
         if (weatherCurve == null)
         {
             return;
@@ -101,8 +100,8 @@ internal sealed class WindEnhancer
         }
 
         var enhancedWind = direction * windPower;
-        var windController = weatherController.WindController;
-        var windCalculator = WindCalculatorField?.GetValue(windController) as WindCalculator;
+        var windController = weatherController.WindController?.TryCast<WindController>();
+        var windCalculator = windController?._windCalculator;
         windCalculator?.SetWind(enhancedWind);
         Shader.SetGlobalVector(WindVector, enhancedWind);
         Shader.SetGlobalVector(
@@ -111,12 +110,13 @@ internal sealed class WindEnhancer
     }
 }
 
-[HarmonyPatch(typeof(WindController), nameof(WindController.ApplyWindToPlants))]
-internal static class WindPlantShaderPatch
+internal sealed class WindPlantShaderPatch : ModulePatch
 {
-    [HarmonyPostfix]
+    protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(WindController), nameof(WindController.ApplyWindToPlants));
+
+    [PatchPostfix]
     private static void Postfix()
     {
-        Plugin.Instance?.ReapplyEnhancedWind();
+        WeatherRuntime.Instance?.ReapplyEnhancedWind();
     }
 }

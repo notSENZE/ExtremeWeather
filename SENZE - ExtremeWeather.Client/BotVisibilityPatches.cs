@@ -1,30 +1,21 @@
+using System.Reflection;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace SenzeExtremeWeather;
 
-[HarmonyPatch(typeof(LookSensor), nameof(LookSensor.VisibleDist), MethodType.Getter)]
-internal static class VisibleDistancePatch
+internal sealed class BotVisionPatch : ModulePatch
 {
-    [HarmonyPostfix]
-    private static void Postfix(ref float __result)
-    {
-        if (Plugin.TryGetMaximumStormBotVision(out var maximumDistance))
-        {
-            __result = Mathf.Min(__result, maximumDistance);
-        }
-    }
-}
+    protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(LookSensor), nameof(LookSensor.CalcVisibleDistance));
 
-[HarmonyPatch(typeof(LookSensor), nameof(LookSensor.ClearVisibleDist), MethodType.Getter)]
-internal static class ClearVisibleDistancePatch
-{
-    [HarmonyPostfix]
-    private static void Postfix(ref float __result)
+    [PatchPostfix]
+    private static void Postfix(LookSensor __instance)
     {
-        if (Plugin.TryGetMaximumStormBotVision(out var maximumDistance))
+        if (WeatherRuntime.TryGetMaximumStormBotVision(out var maximumDistance))
         {
-            __result = Mathf.Min(__result, maximumDistance);
+            __instance._VisibleDist_k__BackingField = Mathf.Min(__instance._VisibleDist_k__BackingField, maximumDistance);
+            __instance._ClearVisibleDist_k__BackingField = Mathf.Min(__instance._ClearVisibleDist_k__BackingField, maximumDistance);
         }
     }
 }

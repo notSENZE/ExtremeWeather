@@ -6,16 +6,15 @@ namespace SenzeExtremeWeather;
 internal sealed class SnowEnhancer
 {
     private SnowFlakes _snowFlakes;
-    private float _originalStormFactor;
     private float _originalStormSideSpeed;
     private Vector2 _originalSideSpeed;
     private Vector2 _originalMinimumSize;
     private Vector2 _originalMaximumSize;
 
-    internal void Apply(WeatherController weatherController, float stormStrength,
+    internal void Apply(IWeatherController weatherController, float stormStrength,
         float extraSnowPercent, int windVisualBoostPercent)
     {
-        var snowFlakes = weatherController?.RainController?._snowFlakes;
+        var snowFlakes = WeatherPrecipitation.Controller?._snowFlakes;
         if (snowFlakes == null)
         {
             Restore();
@@ -26,7 +25,6 @@ internal sealed class SnowEnhancer
         {
             Restore();
             _snowFlakes = snowFlakes;
-            _originalStormFactor = snowFlakes.StormFactor;
             _originalStormSideSpeed = snowFlakes.StormSideSpeed;
             _originalSideSpeed = snowFlakes.MinMaxSideSpeed;
             _originalMinimumSize = snowFlakes.FlakesSizeMin;
@@ -41,15 +39,6 @@ internal sealed class SnowEnhancer
             Mathf.Clamp(windVisualBoostPercent / 100f, 1f, 2f),
             strength * gust);
 
-        var enhancedStormFactor = snowAmount < 0.15f
-            ? 0f
-            : Mathf.InverseLerp(0.15f, 1f, snowAmount);
-        if (snowAmount > 1f)
-        {
-            enhancedStormFactor += snowAmount - 1f;
-        }
-
-        snowFlakes.StormFactor = Mathf.Max(_originalStormFactor, enhancedStormFactor);
         snowFlakes.StormSideSpeed = _originalStormSideSpeed * windMultiplier;
         snowFlakes.MinMaxSideSpeed = _originalSideSpeed * windMultiplier;
 
@@ -65,7 +54,6 @@ internal sealed class SnowEnhancer
             return;
         }
 
-        _snowFlakes.StormFactor = _originalStormFactor;
         _snowFlakes.StormSideSpeed = _originalStormSideSpeed;
         _snowFlakes.MinMaxSideSpeed = _originalSideSpeed;
         _snowFlakes.FlakesSizeMin = _originalMinimumSize;

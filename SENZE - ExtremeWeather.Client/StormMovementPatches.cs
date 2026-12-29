@@ -1,53 +1,23 @@
+using System.Reflection;
 using EFT;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
+using UnityEngine;
 
 namespace SenzeExtremeWeather;
 
-[HarmonyPatch(typeof(MovementContext), nameof(MovementContext.ClampSpeed))]
-internal static class WalkingSpeedPatch
+internal sealed class StormMovementPatch : ModulePatch
 {
-    private static readonly AccessTools.FieldRef<MovementContext, Player> PlayerField =
-        AccessTools.FieldRefAccess<MovementContext, Player>("_player");
+    protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MovementContext), nameof(MovementContext.DirectApplyMotion));
 
-    [HarmonyPostfix]
-    private static void Postfix(MovementContext __instance, ref float __result)
+    [PatchPrefix]
+    private static void Prefix(MovementContext __instance, ref Vector3 __0)
     {
-        if (Plugin.TryGetMovementSpeedMultiplier(PlayerField(__instance), __instance, out var multiplier))
+        if (WeatherRuntime.TryGetMovementSpeedMultiplier(__instance._player, __instance, out var multiplier))
         {
-            __result *= multiplier;
-        }
-    }
-}
-
-[HarmonyPatch(typeof(MovementContext), nameof(MovementContext.SprintingSpeed), MethodType.Getter)]
-internal static class SprintSpeedPatch
-{
-    private static readonly AccessTools.FieldRef<MovementContext, Player> PlayerField =
-        AccessTools.FieldRefAccess<MovementContext, Player>("_player");
-
-    [HarmonyPostfix]
-    private static void Postfix(MovementContext __instance, ref float __result)
-    {
-        if (Plugin.TryGetMovementSpeedMultiplier(PlayerField(__instance), __instance, out var multiplier))
-        {
-            __result *= multiplier;
-        }
-    }
-}
-
-[HarmonyPatch(typeof(MovementContext), nameof(MovementContext.EnableSprint))]
-internal static class SprintExitSpeedRefreshPatch
-{
-    private static readonly AccessTools.FieldRef<MovementContext, Player> PlayerField =
-        AccessTools.FieldRefAccess<MovementContext, Player>("_player");
-
-    [HarmonyPostfix]
-    private static void Postfix(MovementContext __instance, bool __0)
-    {
-        if (!__0
-            && Plugin.ShouldRefreshMovementSpeed(PlayerField(__instance), __instance))
-        {
-            __instance.SetCharacterMovementSpeed(__instance.CharacterMovementSpeed, true);
+            // Apply resistance to horizontal movement; leave gravity unchanged.
+            __0.x *= multiplier;
+            __0.z *= multiplier;
         }
     }
 }

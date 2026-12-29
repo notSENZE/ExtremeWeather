@@ -1,5 +1,6 @@
 using System;
 using BepInEx.Configuration;
+using KeyboardShortcut = BepInEx.Unity.IL2CPP.Configuration.KeyboardShortcut;
 using UnityEngine;
 
 namespace SenzeExtremeWeather;
@@ -42,8 +43,6 @@ internal sealed class ExtremeWeatherConfig
     internal ConfigEntry<bool> NearStrikeVisionEnabled { get; }
     internal ConfigEntry<int> NearStrikeVisionStrength { get; }
     internal ConfigEntry<float> NearStrikeVisionDuration { get; }
-    internal ConfigEntry<bool> NearStrikeTinnitusEnabled { get; }
-    internal ConfigEntry<float> NearStrikeTinnitusDuration { get; }
     internal ConfigEntry<int> RainVolume { get; }
     internal ConfigEntry<int> SnowVolume { get; }
     internal ConfigEntry<int> WindVolume { get; }
@@ -87,7 +86,6 @@ internal sealed class ExtremeWeatherConfig
     internal TunedValue<float> StrongLightningInterferenceChance { get; }
     internal TunedValue<float> StrongLightningInterferenceIntensity { get; }
     internal TunedValue<float> StrongLightningInterferenceDuration { get; }
-    internal TunedValue<float> NearStrikeTinnitusDistance { get; }
 
     internal ExtremeWeatherConfig(ConfigFile config, Action refreshAudio)
     {
@@ -100,19 +98,19 @@ internal sealed class ExtremeWeatherConfig
 
         AutomaticStormsEnabled = config.Bind("10 - Storm", "Automatic Storms Enabled", true,
             "Allows natural or manually selected rain or snow to develop into an extreme storm automatically.");
-        AutomaticStormChance = BindRange(config, "10 - Storm", "Automatic Storm Chance (%)", 35f, 0f, 100f,
+        AutomaticStormChance = BindRange(config, "10 - Storm", "Automatic Storm Chance (%)", 30f, 0f, 100f,
             "Chance rolled once when natural or manually selected rain or snow is first detected during a raid.");
-        ExtraRainVisuals = BindRange(config, "10 - Storm", "Extra Rain (%)", 80f, 0f, 200f,
+        ExtraRainVisuals = BindRange(config, "10 - Storm", "Extra Rain (%)", 200f, 0f, 200f,
             "Increases Tarkov's native rain density and ground splashes.");
-        ExtraSnowVisuals = BindRange(config, "10 - Storm", "Extra Snow (%)", 200f, 0f, 200f,
+        ExtraSnowVisuals = BindRange(config, "10 - Storm", "Extra Snow (%)", 20f, 0f, 200f,
             "Increases Tarkov's native snowstorm flakes, flake size and sideways movement.");
         StormWindVisualBoost = BindRange(config, "10 - Storm", "Storm Wind Visuals (%)", 100, 100, 200,
             "Scales rain angle, cloud movement and vegetation sway during an extreme storm.");
-        StormFogDensity = BindRange(config, "10 - Storm", "Storm Fog Density (%)", 300, 100, 300,
+        StormFogDensity = BindRange(config, "10 - Storm", "Storm Fog Density (%)", 210, 100, 300,
             "Scales the rendered TOD and MBOIT fog density. 100% keeps Tarkov's native maximum fog.");
-        MaximumStormBotVision = BindRange(config, "10 - Storm", "Maximum Storm Bot Vision (metres)", 70, 0, 150,
+        MaximumStormBotVision = BindRange(config, "10 - Storm", "Maximum Storm Bot Vision (metres)", 40, 0, 150,
             "Caps bot vision once an extreme storm reaches maximum precipitation and fog. Set to 0 to disable.");
-        MaximumStormBotHearingReduction = BindRange(config, "10 - Storm", "Maximum Storm Bot Hearing Reduction (%)", 40, 0, 70,
+        MaximumStormBotHearingReduction = BindRange(config, "10 - Storm", "Maximum Storm Bot Hearing Reduction (%)", 30, 0, 70,
             "Reduces bot hearing during a developed storm. Footsteps are affected most; loud gunshots remain easier to hear. Set to 0 to disable.");
         StormMovementResistance = BindRange(config, "10 - Storm", "Storm Movement Resistance (%)", 20, 20, 50,
             "Reduces outdoor walking and sprinting speed for the local player and bots as the storm develops.");
@@ -130,10 +128,6 @@ internal sealed class ExtremeWeatherConfig
             "Scales the brightness of the near-strike vision washout.");
         NearStrikeVisionDuration = BindRange(config, "10 - Storm", "Near Strike Vision Duration (s)", 4f, 0.5f, 5f,
             "Controls how long the near-strike vision washout takes to fade.");
-        NearStrikeTinnitusEnabled = config.Bind("10 - Storm", "Near Strike Tinnitus", true,
-            "Uses Tarkov's native tinnitus for exceptionally close near strikes, including when an earpiece is equipped.");
-        NearStrikeTinnitusDuration = BindRange(config, "10 - Storm", "Near Strike Tinnitus Duration (s)", 30f, 15f, 30f,
-            "Native tinnitus duration after an exceptionally close near strike. Tarkov enforces a 15-second minimum.");
 
         RainVolume = BindRange(config, "20 - Audio", "Rain Volume (%)", 70, 0, 100,
             "Volume of Tarkov rain ambience.");
@@ -187,7 +181,6 @@ internal sealed class ExtremeWeatherConfig
         StrongLightningInterferenceIntensity = new TunedValue<float>(
             () => Mathf.Clamp01(BodycamInterferenceIntensity.Value * 0.68f));
         StrongLightningInterferenceDuration = new TunedValue<float>(0.55f);
-        NearStrikeTinnitusDistance = new TunedValue<float>(70f);
 
         RainVolume.SettingChanged += (_, _) => refreshAudio();
         SnowVolume.SettingChanged += (_, _) => refreshAudio();
