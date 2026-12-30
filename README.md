@@ -1,3 +1,5 @@
+[![EXTREME-WEATHER.png](https://i.postimg.cc/mgF1tRfY/EXTREME-WEATHER.png)](https://postimg.cc/yDs8bMNx)
+
 # ⚠️ IMPORTANT NOTE ⚠️
 My mods will no longer be available on The Forge.
 Under The Forge's rules, mods that aren't released there aren't supported.
@@ -5,11 +7,10 @@ This means that if you run into an issue that might be related to one of my mods
 If you experience any issues with my mods, please join my [Discord](https://discord.gg/PD5TPQFKpa) for support.
 
 # REQUIREMENTS & COMPATIBILITY
-**SPT version:** `~4.1.6`  
-**Dependencies:** None  
-**FIKA compatibility:** Unknown  
-**Recommended mod:** [Bodycam](https://github.com/notSENZE/Bodycam)  
-**Known incompatibilities:** [Time & Weather Changer NG](https://sp-mod.com/mod/2120/time-weather-changer-ng), [Return Of Thunderstorms](https://sp-mod.com/mod/3236/return-of-thunderstorms)
+**SPT:** `~5.0.0`  
+**Dependencies:** -  
+**Fika:** Unknown  
+**Known incompatibilities:** None reported
 
 
 # ABOUT EXTREME WEATHER
